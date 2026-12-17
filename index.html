@@ -1,0 +1,115 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IE attendance</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light;--bg:#f3f6f8;--card:#fff;--ink:#14283a;--line:#cbd6de;--main:#1f5f8b;--yes:#1d7a4c;--no:#b3362c}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101a23;--card:#192633;--ink:#e8eef3;--line:#324556;--main:#6db3e3;--yes:#4cbb83;--no:#ee7b70}}
+body{margin:0 auto;max-width:960px;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.5 'Atkinson Hyperlegible',sans-serif}
+input,select,button,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+button{cursor:pointer}.on{background:var(--main);color:var(--bg)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin:10px 0}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
+.m{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}.m b{width:80px}
+.s{min-width:44px;text-align:center;border:1px dashed var(--line);border-radius:6px;padding:4px;font-size:13px}
+.p{background:var(--yes);border:0;color:var(--bg)}.a{background:var(--no);border:0;color:var(--bg)}
+textarea{width:100%;box-sizing:border-box}#msg{color:var(--no)}
+</style></head><body>
+<h1>IE attendance</h1><p id="msg" role="status"></p><main id="app"></main>
+<script>
+// Paste your Apps Script web app URL (ends in /exec) here
+const API = 'https://script.google.com/macros/s/AKfycbxkmUrW6b76w27bAngbz9jQai0oY790POsYm5_fnDQQp9Pi-bR5NpCHCf90CHeP_6CEbQ/exec';
+const DAYS = {MO:'Monday',TU:'Tuesday',WE:'Wednesday',TH:'Thursday',FR:'Friday'};
+const $ = s => document.querySelector(s), all = s => document.querySelectorAll(s);
+const esc = s => String(s??'').replace(/[&<>"']/g, c => '&#'+c.charCodeAt(0)+';');
+const key = s => String(s).toUpperCase().replace(/\*/g,'').replace(/\s+Y ?\d+\b/,'').replace(/\s+/g,' ').trim();
+const uniq = a => [...new Set(a.filter(Boolean))].sort();
+let me = null, D = null, view = 'students', open = '', f = {q:'',day:'',year:'',location:'',status:''}, m = {id:'',slot:''};
+
+async function call(body){
+  const r = await fetch(API,{method:'POST',body:JSON.stringify({...body,token:me?.token})});
+  const j = await r.json();
+  if(j.expired){ me = D = null; login(); }
+  if(j.error) throw new Error(j.error);
+  return j;
+}
+const say = t => $('#msg').textContent = t;
+const dayOf = c => DAYS[key(c).slice(-2)] || '';
+const teacher = c => (D.codes.find(x => key(x[0]) === key(c.code).slice(0,-2)) || [])[1] || c.teacher;
+const classesOf = n => D.classes.filter(c => c.students.some(p => key(p.name) === key(n)));
+const opts = (list,val,all) => `<option value="">${all}</option>` + list.map(x => `<option ${x===val?'selected':''}>${esc(x)}</option>`).join('');
+
+function login(){
+  $('#app').innerHTML = `<div class="card bar"><input id="u" placeholder="Username" autocomplete="username"><input id="pw" type="password" placeholder="Password" autocomplete="current-password"><button id="go" class="on">Sign in</button></div>`;
+  const go = async () => { say('Signing in…'); try{ me = await call({action:'login',user:$('#u').value,pass:$('#pw').value}); await load(); }catch(e){ say(e.message); } };
+  $('#go').onclick = go; $('#pw').onkeydown = e => e.key === 'Enter' && go();
+}
+async function load(){
+  try{
+    D = await call({action:'data'});
+    // Show students who are in a class tab but missing from the name list
+    const known = new Set(D.students.map(s => key(s.name)));
+    D.classes.forEach(c => c.students.forEach(p => { if(!known.has(key(p.name))){ known.add(key(p.name)); D.students.push({name:p.name,year:'',location:'',subjects:'',status:'Not in name list',id:''}); } }));
+    say(''); render();
+  }catch(e){ say(e.message); }
+}
+function render(){
+  const tabs = {students:'Students',codes:'Class codes',...(me.role==='teacher'?{mark:'Take attendance'}:{})};
+  $('#app').innerHTML = `<div class="bar">${Object.entries(tabs).map(([k,t]) => `<button data-v="${k}" class="${view===k?'on':''}">${t}</button>`).join('')}<button id="ref">Refresh</button><button id="out">Sign out</button></div><div id="v"></div>`;
+  all('[data-v]').forEach(b => b.onclick = () => { view = b.dataset.v; open = ''; render(); });
+  $('#ref').onclick = load;
+  $('#out').onclick = () => { me = D = null; login(); };
+  ({students,codes,mark})[view]();
+}
+function students(){
+  if(open) return detail();
+  const sel = (k,label,list) => `<select data-f="${k}">${opts(list,f[k],label)}</select>`;
+  $('#v').innerHTML = `<div class="bar"><input id="q" type="search" placeholder="Name, ID, code or teacher" value="${esc(f.q)}">${sel('day','All days',Object.values(DAYS))}${sel('year','All years',uniq(D.students.map(s=>s.year)))}${sel('location','All locations',uniq(D.students.map(s=>s.location)))}${sel('status','All statuses',uniq(D.students.map(s=>s.status)))}</div><div id="list"></div>`;
+  const list = () => {
+    const hits = D.students.filter(s => {
+      let cs = classesOf(s.name);
+      if(f.day) cs = cs.filter(c => dayOf(c.code) === f.day);
+      const text = [s.name,s.id,s.subjects,...cs.flatMap(c => [c.code,c.subject,teacher(c)])].join(' ').toLowerCase();
+      return (!f.day||cs.length) && ['year','location','status'].every(k => !f[k]||s[k]===f[k]) && text.includes(f.q.toLowerCase());
+    });
+    $('#list').innerHTML = `<p><b>${hits.length}</b> of ${D.students.length} students</p><div class="card scroll"><table><tr><th>Name<th>Year<th>Location<th>Subjects<th>Classes<th>Status</tr>${hits.map(s => `<tr><td><button data-n="${esc(s.name)}">${esc(s.name)}</button><td>${esc(s.year)}<td>${esc(s.location)}<td>${esc(s.subjects)}<td>${esc(classesOf(s.name).map(c=>c.code).join(', '))}<td>${esc(s.status)}</tr>`).join('')}</table></div>`;
+    all('[data-n]').forEach(b => b.onclick = () => { open = b.dataset.n; detail(); });
+  };
+  $('#q').oninput = e => { f.q = e.target.value; list(); };
+  all('[data-f]').forEach(s => s.onchange = () => { f[s.dataset.f] = s.value; list(); });
+  list();
+}
+function detail(){
+  const cards = classesOf(open).map(c => {
+    const i = c.students.findIndex(p => key(p.name) === key(open));
+    const rows = uniq(c.slots.filter(s=>s.held).map(s=>s.month)).length ? [...new Set(c.slots.filter(s=>s.held).map(s=>s.month))].map(mo => {
+      const ss = c.slots.filter(s => s.month === mo), held = ss.filter(s=>s.held);
+      return `<div class="m"><b>${esc(mo)}</b>${ss.map(s => s.held ? `<span class="s ${s.ticks[i]?'p':'a'}" title="${esc(s.note)}">${s.ticks[i]?'✓':'✗'} ${s.id}</span>` : '<span class="s">–</span>').join('')}<span>${held.filter(s=>s.ticks[i]).length}/${held.length}</span></div>`;
+    }).join('') : '<p>No attendance marked yet.</p>';
+    const notes = c.slots.filter(s=>s.note).map(s => `<li>${esc(s.month)} ${s.id}: ${esc(s.note)}</li>`).join('');
+    return `<div class="card"><h3>${esc(c.code)} ${esc(c.subject)}</h3><p>${esc([dayOf(c.code),c.time,teacher(c)].filter(Boolean).join(', '))}</p>${rows}${notes?`<details><summary>Class reflections</summary><ul>${notes}</ul></details>`:''}</div>`;
+  });
+  $('#v').innerHTML = `<button id="back">Back to list</button><h2>${esc(open)}</h2>${cards.join('')||'<p>Not in any class tab.</p>'}`;
+  $('#back').onclick = () => { open = ''; students(); };
+}
+function codes(){
+  $('#v').innerHTML = `<div class="card scroll"><table><tr><th>Code<th>Teacher<th>Day<th>Subject<th>Students</tr>${D.classes.map(c => `<tr><td>${esc(c.id)}<td>${esc(teacher(c))}<td>${dayOf(c.code)}<td>${esc(c.subject)}<td>${c.students.length}</tr>`).join('')}</table></div>`;
+}
+function mark(){
+  const c = D.classes.find(x => x.id === m.id), s = c?.slots.find(x => x.id === m.slot);
+  $('#v').innerHTML = `<div class="bar"><select id="c">${opts(D.classes.map(x=>x.id),m.id,'Choose a class')}</select>${c?`<select id="s"><option value="">Choose month and class</option>${c.slots.map(x=>`<option value="${x.id}" ${x.id===m.slot?'selected':''}>${esc(x.month)}, class ${x.id.split('.')[1]}${x.held?' (marked)':''}</option>`).join('')}</select>`:''}</div>${s?`<div class="card">${c.students.map((p,i)=>`<p><label><input type="checkbox" ${s.ticks[i]?'checked':''}> ${esc(p.name)}</label></p>`).join('')}<textarea placeholder="Class reflection">${esc(s.note)}</textarea></div><button id="save" class="on">Save attendance</button>`:''}`;
+  $('#c').onchange = e => { m = {id:e.target.value,slot:''}; mark(); };
+  if($('#s')) $('#s').onchange = e => { m.slot = e.target.value; mark(); };
+  if(s) $('#save').onclick = async e => {
+    const marks = [...all('#v [type=checkbox]')].map((box,i) => ({name:c.students[i].name,present:box.checked}));
+    const note = $('#v textarea').value.trim();
+    if(!note && !marks.some(x=>x.present)) return say('Tick at least one student or write a reflection.');
+    e.target.disabled = true; say('Saving…');
+    try{ await call({action:'save',tab:c.tab,id:c.id,slot:s.id,marks,note}); await load(); say('Saved to Google Sheets.'); }
+    catch(err){ say(err.message); e.target.disabled = false; }
+  };
+}
+// Pick up sheet changes without interrupting typing
+setInterval(() => { if(me && D && view!=='mark' && !open && document.activeElement?.tagName!=='INPUT') load(); }, 60000);
+login();
+</script></body></html>
