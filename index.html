@@ -42,7 +42,7 @@ const opts = (list,val,all) => `<option value="">${all}</option>` + list.map(x =
 function login(){
   $('#app').innerHTML = `<div class="card bar"><input id="u" placeholder="Username" autocomplete="username"><input id="pw" type="text" placeholder="Password" autocomplete="current-password"><button id="go" class="on">Sign in</button></div>`;
   const go = async () => { say('Signing in…'); try{ me = await call({action:'login',user:$('#u').value,pass:$('#pw').value}); await load(); }catch(e){ say(e.message); } };
-  $('#go').onclick = go; $('#pw').onkeydown = e => e.key === 'Enter' && go();
+  $('#go').onclick = go; $('#pw').onkeydown = e => { if(e.key === 'Enter') go(); };
 }
 async function load(){
   try{
