@@ -16,6 +16,7 @@ button{cursor:pointer}.on{background:var(--main);color:var(--bg)}
 textarea{width:100%;box-sizing:border-box}#msg{color:var(--no)}
 .nw{white-space:nowrap;width:1%}.o{width:20px;height:20px;border-radius:50%;border:2px solid var(--ink)}.g{background:var(--yes);border-color:var(--yes)}.r{background:var(--no);border-color:var(--no)}
 #note{font-weight:700;color:var(--main)}td .m{flex-wrap:nowrap;margin:2px 0}td .m b{width:70px}td .o{width:12px;height:12px}
+.x{background:#8a949c;border-color:#8a949c}
 </style></head><body>
 <h1>IE attendance</h1><p id="msg" role="status"></p><p id="note" role="status"></p><main id="app"></main>
 <script>
@@ -69,9 +70,22 @@ const ORDER = Object.values(DAYS);
 let sort = 'name', teach = '', day = '', codeDay = '', month = NOW, dirty = false;
 const prefix = c => key(c).replace(/(MO|TU|WE|TH|FR)$/,'').trim();
 const slotsIn = (c,mo) => c.slots.filter(s => s.month.toUpperCase() === mo).slice(0,8);
+const MONTHS = ['JANUARY','FEBRUARY','MARCH','APRIL','MAY','JUNE','JULY','AUGUST','SEPTEMBER','OCTOBER','NOVEMBER','DECEMBER'];
+// Class n of a month is taken to be the nth such weekday of that month, this year
+function dateOf(c,s){
+  const y = new Date().getFullYear(), mo = MONTHS.indexOf(s.month.toUpperCase()), wd = ORDER.indexOf(dayOf(c.code)) + 1;
+  const first = 1 + (wd - new Date(y,mo,1).getDay() + 7) % 7;
+  return new Date(y, mo, first + (Number(s.id.split('.')[1]) - 1) * 7);
+}
+const short = d => d.toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+function status(c,s,i){
+  if(s.ticks[i]) return ['g','Attended'];
+  if(s.held) return ['r','Absent'];
+  return dateOf(c,s) < new Date().setHours(0,0,0,0) ? ['x','Date passed, not marked'] : ['','Upcoming'];
+}
 const dots = (c,name) => {
   const i = c.students.findIndex(p => key(p.name) === key(name));
-  return slotsIn(c,NOW).map(s => { const [k,t] = !s.held ? ['','Upcoming'] : s.ticks[i] ? ['g','Attended'] : ['r','Absent']; return `<span class="o ${k}" role="img" aria-label="${t}" title="${t}"></span>`; }).join('');
+  return slotsIn(c,NOW).map(s => { const [k,t] = status(c,s,i), label = `${short(dateOf(c,s))}: ${t}`; return `<span class="o ${k}" role="img" aria-label="${label}" title="${label}"></span>`; }).join('');
 };
 const myClasses = n => classesOf(n).sort((a,b) => ORDER.indexOf(dayOf(a.code)) - ORDER.indexOf(dayOf(b.code)));
 const byCode = (a,b) => a.id.localeCompare(b.id,undefined,{numeric:true});
@@ -89,7 +103,7 @@ function students(){
   if(open) return detail();
   const sel = (k,label,list) => `<select data-f="${k}">${opts(list,f[k],label)}</select>`;
   const place = s => s.location || 'KLUANG';
-  $('#v').innerHTML = `<p>${NOW}. Green: attended. Red: absent. Hollow: upcoming or not marked.</p><div class="bar"><input id="q" type="search" placeholder="Name, ID, code or teacher" value="${esc(f.q)}"><select id="sort"><option value="name">Sort: A to Z</option><option value="year" ${sort==='year'?'selected':''}>Sort: by year</option></select>${sel('day','All days',ORDER)}${sel('year','All years',uniq(D.students.map(s=>s.year)))}${sel('location','All locations',uniq(D.students.map(place)))}</div><div id="list"></div>`;
+  $('#v').innerHTML = `<p>${NOW}. Green: attended. Red: absent. Grey: date passed, not marked. Hollow: upcoming.</p><div class="bar"><input id="q" type="search" placeholder="Name, ID, code or teacher" value="${esc(f.q)}"><select id="sort"><option value="name">Sort: A to Z</option><option value="year" ${sort==='year'?'selected':''}>Sort: by year</option></select>${sel('day','All days',ORDER)}${sel('year','All years',uniq(D.students.map(s=>s.year)))}${sel('location','All locations',uniq(D.students.map(place)))}</div><div id="list"></div>`;
   const list = () => {
     const hits = D.students.filter(s => {
       let cs = classesOf(s.name);
@@ -123,9 +137,8 @@ function codes(){
 }
 function mark(){
   const c = D.classes.find(x => x.id === m.id), ss = c ? slotsIn(c,month) : [];
-  const months = ['JANUARY','FEBRUARY','MARCH','APRIL','MAY','JUNE','JULY','AUGUST','SEPTEMBER','OCTOBER','NOVEMBER','DECEMBER'];
   const list = D.classes.filter(x => dayOf(x.code) === day && x.students.length).sort(byCode);
-  $('#v').innerHTML = `<div class="bar"><label>Month <select id="mo">${months.map(x => `<option ${x===month?'selected':''}>${x}</option>`).join('')}</select></label></div><div class="bar">${ORDER.map(d => `<button data-d="${d}" class="${day===d?'on':''}">${d}</button>`).join('')}</div><div class="bar">${list.map(x => `<button data-c="${esc(x.id)}" class="${m.id===x.id?'on':''}">${esc(x.id)}</button>`).join('')}</div>` + (!c ? '' : !ss.length ? `<p>No ${month} columns in this tab.</p>` : `<h2>${esc(c.id)} ${esc(c.subject)}, ${month}</h2><div class="card scroll"><table><tr><th>Student${ss.map((s,j)=>`<th>Class ${j+1}`).join('')}</tr>${c.students.map((p,i)=>`<tr><td>${esc(p.name)}${ss.map((s,j)=>`<td><input type="checkbox" data-j="${j}" data-i="${i}" aria-label="${esc(p.name)} class ${j+1}" ${s.ticks[i]?'checked':''}>`).join('')}</tr>`).join('')}</table></div>${ss.map((s,j)=>`<p>Reflection, class ${j+1}<textarea data-r="${j}">${esc(s.note)}</textarea></p>`).join('')}<button id="save" class="on">Save attendance</button>`);
+  $('#v').innerHTML = `<div class="bar"><label>Month <select id="mo">${MONTHS.map(x => `<option ${x===month?'selected':''}>${x}</option>`).join('')}</select></label></div><div class="bar">${ORDER.map(d => `<button data-d="${d}" class="${day===d?'on':''}">${d}</button>`).join('')}</div><div class="bar">${list.map(x => `<button data-c="${esc(x.id)}" class="${m.id===x.id?'on':''}">${esc(x.id)}</button>`).join('')}</div>` + (!c ? '' : !ss.length ? `<p>No ${month} columns in this tab.</p>` : `<h2>${esc(c.id)} ${esc(c.subject)}, ${month}</h2><div class="card scroll"><table><tr><th>Student${ss.map((s,j)=>`<th class="nw">Class ${j+1}<br>${short(dateOf(c,s))}`).join('')}</tr>${c.students.map((p,i)=>`<tr><td>${esc(p.name)}${ss.map((s,j)=>`<td><input type="checkbox" data-j="${j}" data-i="${i}" aria-label="${esc(p.name)} class ${j+1}" ${s.ticks[i]?'checked':''}>`).join('')}</tr>`).join('')}</table></div>${ss.map((s,j)=>`<p>Reflection, class ${j+1}<textarea data-r="${j}">${esc(s.note)}</textarea></p>`).join('')}<button id="save" class="on">Save attendance</button>`);
   $('#mo').onchange = e => { if(dirty){ e.target.value = month; return say('Save your changes before changing month.'); } month = e.target.value; mark(); };
   all('[data-d]').forEach(b => b.onclick = () => { day = b.dataset.d; m.id = ''; dirty = false; mark(); });
   all('[data-c]').forEach(b => b.onclick = () => { m.id = b.dataset.c; dirty = false; mark(); });
