@@ -38,7 +38,7 @@ async function call(body){
 }
 const say = t => $('#msg').textContent = t;
 const dayOf = c => DAYS[key(c).slice(-2)] || '';
-const teacher = c => c.teacher;
+const teacher = c => (c.teacher||'').toLowerCase().replace(/(^|[\s-])\S/g, x => x.toUpperCase());
 const classesOf = n => D.classes.filter(c => c.students.some(p => key(p.name) === key(n)));
 const opts = (list,val,all) => `<option value="">${all}</option>` + list.map(x => `<option ${x===val?'selected':''}>${esc(x)}</option>`).join('');
 
@@ -126,10 +126,10 @@ function detail(){
 }
 function codes(){
   const pool = D.classes.filter(c => c.students.length && (!codeDay || dayOf(c.code) === codeDay)).sort((a,b) => ORDER.indexOf(dayOf(a.code)) - ORDER.indexOf(dayOf(b.code)) || byCode(a,b));
-  const label = p => p === '1TO1' ? 'classes' : uniq(pool.filter(c => prefix(c.code) === p).map(c => (c.teacher||'').toUpperCase())).join(', ');
-  const cs = pool.filter(c => prefix(c.code) === teach);
+  const label = p => p === '1TO1' ? 'classes' : uniq(pool.filter(c => c.group === p).map(c => (c.teacher||'').toUpperCase())).join(', ');
+  const cs = pool.filter(c => c.group === teach);
   $('#v').innerHTML = `<div class="bar"><select id="cd" aria-label="Day">${opts(ORDER,codeDay,'All days')}</select>${teach?'<button id="back">All codes</button>':''}</div>` + (!teach
-    ? uniq(pool.map(c => prefix(c.code))).map(p => `<div class="bar"><button data-p="${esc(p)}"><b>${esc(p)}</b> ${esc(label(p))}</button></div>`).join('')
+    ? uniq(pool.map(c => c.group)).map(p => `<div class="bar"><button data-p="${esc(p)}"><b>${esc(p)}</b> ${esc(label(p))}</button></div>`).join('')
     : `<h2>${esc(teach)} ${esc(label(teach))}</h2>` + (cs.map(c => `<div class="card"><b>${esc(c.id)}</b> ${esc(dayOf(c.code))}, ${esc(c.subject)}<br>Teacher: ${esc(c.teacher||'not filled in')}<ol>${c.students.map(p=>`<li>${esc(p.name)}</li>`).join('')}</ol></div>`).join('') || '<p>No classes on this day.</p>'));
   $('#cd').onchange = e => { codeDay = e.target.value; codes(); };
   all('[data-p]').forEach(b => b.onclick = () => { teach = b.dataset.p; codes(); });
@@ -138,10 +138,10 @@ function codes(){
 function mark(){
   const c = D.classes.find(x => x.id === m.id), ss = c ? slotsIn(c,month) : [];
   const list = D.classes.filter(x => dayOf(x.code) === day && x.students.length).sort(byCode);
-  $('#v').innerHTML = `<div class="bar"><label>Month <select id="mo">${MONTHS.map(x => `<option ${x===month?'selected':''}>${x}</option>`).join('')}</select></label></div><div class="bar">${ORDER.map(d => `<button data-d="${d}" class="${day===d?'on':''}">${d}</button>`).join('')}</div><div class="bar">${list.map(x => `<button data-c="${esc(x.id)}" class="${m.id===x.id?'on':''}">${esc(x.id)}</button>`).join('')}</div>` + (!c ? '' : !ss.length ? `<p>No ${month} columns in this tab.</p>` : `<h2>${esc(c.id)} ${esc(c.subject)}, ${month}</h2><div class="card scroll"><table><tr><th>Student${ss.map((s,j)=>`<th class="nw">Class ${j+1}<br>${short(dateOf(c,s))}`).join('')}</tr>${c.students.map((p,i)=>`<tr><td>${esc(p.name)}${ss.map((s,j)=>`<td><input type="checkbox" data-j="${j}" data-i="${i}" aria-label="${esc(p.name)} class ${j+1}" ${s.ticks[i]?'checked':''}>`).join('')}</tr>`).join('')}</table></div>${ss.map((s,j)=>`<p>Reflection, class ${j+1}<textarea data-r="${j}">${esc(s.note)}</textarea></p>`).join('')}<button id="save" class="on">Save attendance</button>`);
+  $('#v').innerHTML = `<div class="bar"><label>Month <select id="mo">${MONTHS.map(x => `<option ${x===month?'selected':''}>${x}</option>`).join('')}</select></label></div><div class="bar"><select id="dd" aria-label="Day">${opts(ORDER,day,'Choose a day')}</select>${day?`<select id="cc" aria-label="Class"><option value="">Choose a class</option>${list.map(x => `<option value="${esc(x.id)}" ${m.id===x.id?'selected':''}>${esc(teacher(x)||'No teacher')} (${esc(x.id)})</option>`).join('')}</select>`:''}</div>` + (!c ? '' : !ss.length ? `<p>No ${month} columns in this tab.</p>` : `<h2>${esc(teacher(c))} (${esc(c.id)}) ${esc(c.subject)}, ${month}</h2><div class="card scroll"><table><tr><th>Student${ss.map((s,j)=>`<th class="nw">Class ${j+1}<br>${short(dateOf(c,s))}`).join('')}</tr>${c.students.map((p,i)=>`<tr><td>${esc(p.name)}${ss.map((s,j)=>`<td><input type="checkbox" data-j="${j}" data-i="${i}" aria-label="${esc(p.name)} class ${j+1}" ${s.ticks[i]?'checked':''}>`).join('')}</tr>`).join('')}</table></div>${ss.map((s,j)=>`<p>Reflection, class ${j+1}<textarea data-r="${j}">${esc(s.note)}</textarea></p>`).join('')}<button id="save" class="on">Save attendance</button>`);
   $('#mo').onchange = e => { if(dirty){ e.target.value = month; return say('Save your changes before changing month.'); } month = e.target.value; mark(); };
-  all('[data-d]').forEach(b => b.onclick = () => { day = b.dataset.d; m.id = ''; dirty = false; mark(); });
-  all('[data-c]').forEach(b => b.onclick = () => { m.id = b.dataset.c; dirty = false; mark(); });
+  $('#dd').onchange = e => { if(dirty){ e.target.value = day; return say('Save your changes first.'); } day = e.target.value; m.id = ''; mark(); };
+  if($('#cc')) $('#cc').onchange = e => { if(dirty){ e.target.value = m.id; return say('Save your changes first.'); } m.id = e.target.value; mark(); };
   all('#v input, #v textarea').forEach(x => x.oninput = () => dirty = true);
   if($('#save')) $('#save').onclick = async e => {
     // Send only what was changed, so other edits in the sheet are kept
