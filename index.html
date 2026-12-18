@@ -20,7 +20,7 @@ textarea{width:100%;box-sizing:border-box}#msg{color:var(--no)}
 <h1>IE attendance</h1><p id="msg" role="status"></p><p id="note" role="status"></p><main id="app"></main>
 <script>
 // Paste your Apps Script web app URL (ends in /exec) here
-const API = 'PASTE_YOUR_WEB_APP_URL';
+const API = 'https://script.google.com/macros/s/AKfycbxkmUrW6b76w27bAngbz9jQai0oY790POsYm5_fnDQQp9Pi-bR5NpCHCf90CHeP_6CEbQ/exec';
 const DAYS = {MO:'Monday',TU:'Tuesday',WE:'Wednesday',TH:'Thursday',FR:'Friday'};
 const $ = s => document.querySelector(s), all = s => document.querySelectorAll(s);
 const esc = s => String(s??'').replace(/[&<>"']/g, c => '&#'+c.charCodeAt(0)+';');
