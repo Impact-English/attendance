@@ -17,8 +17,11 @@ textarea{width:100%;box-sizing:border-box}#msg{color:var(--no)}
 .nw{white-space:nowrap;width:1%}.o{width:20px;height:20px;border-radius:50%;border:2px solid var(--ink)}.g{background:var(--yes);border-color:var(--yes)}.r{background:var(--no);border-color:var(--no)}
 #note{font-weight:700;color:var(--main)}td .m{flex-wrap:nowrap;margin:2px 0}td .m b{width:70px}td .o{width:12px;height:12px}
 .x{background:#8a949c;border-color:#8a949c}
+#busy{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;background:rgba(10,20,30,.55);color:#fff}
+#busy[hidden]{display:none}.sp{width:44px;height:44px;border-radius:50%;border:5px solid #fff5;border-top-color:#fff;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.sp{animation:none}}
 </style></head><body>
-<h1>IE attendance</h1><p id="msg" role="status"></p><p id="note" role="status"></p><main id="app"></main>
+<h1>IE attendance</h1><p id="msg" role="status"></p><div id="busy" hidden role="status" aria-live="polite"><div class="sp"></div><b id="bt"></b></div><p id="note" role="status"></p><main id="app"></main>
 <script>
 // Paste your Apps Script web app URL (ends in /exec) here
 const API = 'https://script.google.com/macros/s/AKfycbxyWjFq86xF5ytW751fmKHPzSbw6lpYLDo1_pZ8Vaoonzfd9QKoA8c3f2riS05sC20X/exec';
@@ -29,9 +32,17 @@ const key = s => String(s).toUpperCase().replace(/\*/g,'').replace(/\s+Y ?\d+\b/
 const uniq = a => [...new Set(a.filter(Boolean))].sort();
 let me = null, D = null, view = 'students', open = '', f = {q:'',day:'',year:'',location:'',status:''}, m = {id:'',slot:''};
 
-async function call(body){
-  const r = await fetch(API,{method:'POST',body:JSON.stringify({...body,token:me?.token})});
-  const j = await r.json();
+let busy = 0;
+const WORDS = {login:'Signing in…',data:'Loading from Google Sheets…',save:'Saving to Google Sheets…'};
+// Shows a spinner and blocks clicks while the sheet is being read or written
+async function call(body, quiet){
+  if(busy && body.action === 'save') throw new Error('Still working. Please wait.');
+  if(!quiet){ busy++; $('#bt').textContent = WORDS[body.action]; $('#busy').hidden = false; }
+  let j;
+  try{
+    const r = await fetch(API,{method:'POST',body:JSON.stringify({...body,token:me?.token})});
+    j = await r.json();
+  }finally{ if(!quiet && !--busy) $('#busy').hidden = true; }
   if(j.expired){ me = D = null; login(); }
   if(j.error) throw new Error(j.error);
   return j;
@@ -54,9 +65,9 @@ function changed(a,b){
   if(a.classes.some(c => !b.classes.some(x => x.id === c.id))) out.push('removed classes');
   return out;
 }
-async function load(own){
+async function load(own, quiet){
   try{
-    const next = await call({action:'data'});
+    const next = await call({action:'data'}, quiet);
     const diff = D && !own ? changed(D,next) : [];
     if(diff.length) $('#note').textContent = `Google Sheet changed at ${new Date().toLocaleTimeString()}: ${diff.slice(0,6).join(', ')}${diff.length>6?' and more':''}.` + (dirty?' Save or press Refresh to see it.':'');
     if(dirty) return;
@@ -157,6 +168,6 @@ function mark(){
   };
 }
 // Pick up sheet changes without interrupting typing or unsaved ticks
-setInterval(() => { if(me && D && document.activeElement?.tagName!=='INPUT') load(); }, 60000);
+setInterval(() => { if(me && D && document.activeElement?.tagName!=='INPUT') load(false,true); }, 60000);
 login();
 </script></body></html>
